@@ -235,7 +235,7 @@ export default function CommandPalette() {
   };
 
   const activeTab = snapshot.tabs.find((tab) => tab.id === snapshot.activeTabId);
-  const activeTarget = activeTab ? parseConsoleTarget(activeTab.url) : null;
+  const activeTarget = activeTab ? parseConsoleTarget(activeTab.url, activeTab) : null;
   const activeFavorite = activeTab
     ? snapshot.favorites.find((favorite) =>
         normalizeConsoleUrl(favorite.url) === normalizeConsoleUrl(activeTab.url))

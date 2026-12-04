@@ -28,6 +28,7 @@ export type NavigationDecision =
 
 export interface NavigationPolicyOptions {
   allowTestServer?: boolean;
+  context?: Pick<ConsoleTarget, "product" | "regionId">;
 }
 
 export function decideNavigation(
@@ -70,7 +71,7 @@ export function decideNavigation(
 
   if (isSupportedConsoleHost(url.hostname)) {
     if (source === "current") return { kind: "allow-current" };
-    const target = parseConsoleTarget(urlValue);
+    const target = parseConsoleTarget(urlValue, options.context);
     return target
       ? { kind: "open-console-tab", target }
       : { kind: "allow-current" };

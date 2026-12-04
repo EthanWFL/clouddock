@@ -1,5 +1,6 @@
 import type { ConfigurableProduct, Product } from "./model";
 import { isRegionalProduct } from "./products";
+import { isKnownRegion } from "./regions";
 
 declare const __OPSDOCK_E2E__: boolean;
 
@@ -14,6 +15,7 @@ export interface ConsoleTarget {
   url: string;
 }
 
+const KAFKA_CONSOLE_HOST = "kafka.console.aliyun.com";
 const DMS_CONSOLE_HOSTS = new Set([
   "dms.aliyun.com",
   "dmsnext.console.aliyun.com",
@@ -21,6 +23,7 @@ const DMS_CONSOLE_HOSTS = new Set([
 const CODEUP_CONSOLE_HOSTS = new Set([
   "codeup.aliyun.com",
   "flow.aliyun.com",
+  "devops.aliyun.com",
 ]);
 const SLS_CONSOLE_HOST = "sls.console.aliyun.com";
 const MSE_CONSOLE_HOST = "mse.console.aliyun.com";
@@ -52,7 +55,7 @@ export function parseProduct(urlValue: string): Product | null {
   try {
     const url = new URL(urlValue);
     if (url.hostname === "cs.console.aliyun.com") return "ack";
-    if (url.hostname === "kafka.console.aliyun.com") return "kafka";
+    if (url.hostname === KAFKA_CONSOLE_HOST) return "kafka";
     if (DMS_CONSOLE_HOSTS.has(url.hostname)) return "dms";
     if (CODEUP_CONSOLE_HOSTS.has(url.hostname)) return "codeup";
     if (url.hostname === SLS_CONSOLE_HOST) return "sls";
@@ -66,7 +69,7 @@ export function parseProduct(urlValue: string): Product | null {
 
 export function isSupportedConsoleHost(hostname: string): boolean {
   return hostname === "cs.console.aliyun.com"
-    || hostname === "kafka.console.aliyun.com"
+    || hostname === KAFKA_CONSOLE_HOST
     || DMS_CONSOLE_HOSTS.has(hostname)
     || CODEUP_CONSOLE_HOSTS.has(hostname)
     || hostname === SLS_CONSOLE_HOST
@@ -85,6 +88,15 @@ export function parseRegionId(urlValue: string): string | null {
     const directRegion = url.searchParams.get("region");
     if (directRegion) return directRegion;
 
+    if (url.hostname === KAFKA_CONSOLE_HOST) {
+      const [route, query] = url.hash.slice(1).split("?", 2);
+      const hashParams = new URLSearchParams(query);
+      const region = url.searchParams.get("regionId") || hashParams.get("region") || hashParams.get("regionId");
+      if (region) return region;
+      const match = route.match(/\/region\/([^/]+)/) ?? url.pathname.match(/\/region\/([^/]+)/);
+      return match ? decodeURIComponent(match[1]) : null;
+    }
+
     if (url.hostname === "cs.console.aliyun.com" || url.hostname === MSE_CONSOLE_HOST) {
       const questionIndex = url.hash.indexOf("?");
       if (questionIndex >= 0) {
@@ -93,10 +105,6 @@ export function parseRegionId(urlValue: string): string | null {
       }
     }
 
-    if (url.hostname === "kafka.console.aliyun.com") {
-      const match = url.pathname.match(/\/region\/([^/]+)/);
-      return match?.[1] ? decodeURIComponent(match[1]) : null;
-    }
     return null;
   } catch {
     return null;
@@ -130,19 +138,28 @@ export function normalizeConsoleUrl(urlValue: string): string {
   return url.toString();
 }
 
-export function parseConsoleTarget(urlValue: string): ConsoleTarget | null {
+export function parseConsoleTarget(
+  urlValue: string,
+  context?: Pick<ConsoleTarget, "product" | "regionId">,
+): ConsoleTarget | null {
   const product = parseProduct(urlValue);
   if (product && !isRegionalProduct(product)) return { product, regionId: null, url: urlValue };
   const regionId = parseRegionId(urlValue);
-  if (!product || !regionId) return null;
-  return { product, regionId, url: urlValue };
+  if (product && regionId) return { product, regionId, url: urlValue };
+
+  // Kafka detail routes can omit the region selected in the current tab.
+  if (product !== "kafka" || context?.product !== "kafka" || !context.regionId || !isKnownRegion(context.regionId)) return null;
+  const url = new URL(urlValue);
+  if (url.origin !== `https://${KAFKA_CONSOLE_HOST}` || url.username || url.password) return null;
+  return { product, regionId: context.regionId, url: urlValue };
 }
 
 export function parseObservedConsoleTarget(
   urlValue: string,
   allowTestServer = false,
+  context?: Pick<ConsoleTarget, "product" | "regionId">,
 ): ConsoleTarget | null {
-  const target = parseConsoleTarget(urlValue);
+  const target = parseConsoleTarget(urlValue, context);
   if (target || !testNavigationCompiled || !allowTestServer) return target;
 
   try {

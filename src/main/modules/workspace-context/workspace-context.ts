@@ -14,7 +14,7 @@ const TASK_STATUS_LABELS: Record<TaskStatus | "none", string> = {
 };
 
 function shareableUrl(tab: WorkspaceTab): string | null {
-  if (tab.isAuthenticating || tab.externalHostname || !parseConsoleTarget(tab.url)) return null;
+  if (tab.isAuthenticating || tab.externalHostname || !parseConsoleTarget(tab.url, tab)) return null;
   return normalizeConsoleUrl(tab.url);
 }
 

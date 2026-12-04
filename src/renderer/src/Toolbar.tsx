@@ -106,7 +106,7 @@ export const Toolbar = memo(function Toolbar({ active, onOpenFind }: { active: W
   const setModuleShortcutEditor = useRendererStore((state) => state.setModuleShortcutEditor);
   const setLogoutOpen = useRendererStore((state) => state.setLogoutConfirmOpen);
   const setLoginCredentialsOpen = useRendererStore((state) => state.setLoginCredentialsOpen);
-  const target = active ? parseConsoleTarget(active.url) : null;
+  const target = active ? parseConsoleTarget(active.url, active) : null;
   const canCopyContext = Boolean(active && target && !active.isAuthenticating && !active.externalHostname);
   const isFavorite = active ? snapshot.favorites.some((favorite) => normalizeConsoleUrl(favorite.url) === normalizeConsoleUrl(active.url)) : false;
   const canSaveModuleShortcut = Boolean(active && (active.product === "codeup" || active.product === "sls") && !active.isAuthenticating && target);

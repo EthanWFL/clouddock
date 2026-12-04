@@ -477,7 +477,11 @@ export class ConsoleViews {
       event.preventDefault();
       if (
         title.trim()
-        && parseObservedConsoleTarget(webContents.getURL(), this.options.allowTestServer)
+        && parseObservedConsoleTarget(
+          webContents.getURL(),
+          this.options.allowTestServer,
+          this.options.workspace.getSnapshot().tabs.find((tab) => tab.id === tabId),
+        )
       ) {
         void this.options.workspace.dispatch({ type: "update-tab", tabId, title: title.trim() });
       }
@@ -854,7 +858,9 @@ export class ConsoleViews {
   }
 
   private getShareableUrl(currentUrl: string): string | null {
-    if (!parseObservedConsoleTarget(currentUrl, this.options.allowTestServer)) {
+    const tab = this.options.workspace.getSnapshot().tabs.find((item) => item.id === this.activeTabId);
+    const target = parseObservedConsoleTarget(currentUrl, this.options.allowTestServer, tab);
+    if (!target) {
       void this.options.workspace.dispatch({
         type: "set-notice",
         notice: "登录或外部页面链接不能复制或在系统浏览器中打开",
@@ -862,11 +868,9 @@ export class ConsoleViews {
       return null;
     }
 
-    const savedUrl = this.options.workspace
-      .getSnapshot()
-      .tabs.find((tab) => tab.id === this.activeTabId)?.url;
-    return savedUrl && parseObservedConsoleTarget(savedUrl, this.options.allowTestServer)
-      ? savedUrl
+    if (target.product === "kafka") return currentUrl;
+    return tab && parseObservedConsoleTarget(tab.url, this.options.allowTestServer)
+      ? tab.url
       : currentUrl;
   }
 

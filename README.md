@@ -30,7 +30,7 @@ CloudDock is an unofficial Alibaba Cloud (Aliyun) desktop client for macOS, buil
 | Kafka | 按已选地域打开消息队列控制台 |
 | MSE | 按已选地域打开控制台，目前支持北京、上海 |
 | DMS | 数据管理全局入口 |
-| Codeup | 代码管理全局入口，也支持 Flow 流水线页面 |
+| Codeup | 代码管理全局入口，也支持 Flow 流水线和 AppStack 工作流页面 |
 | SLS | 日志服务全局入口 |
 
 各模块可单独启用、关闭和配置地域。侧栏还提供阿里云控制台首页；ECS、RDS、OSS、CloudMonitor 等已支持的地址可作为临时标签打开。

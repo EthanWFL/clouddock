@@ -541,7 +541,7 @@ function registerIpc(): void {
     if (quitCleanup || logoutRunning) throw new Error("正在退出或清理会话，请稍后再试");
     const command = WorkspaceCommandSchema.parse(input);
     if (command.type === "open-url") {
-      const decision = decideNavigation(command.url, "popup", { allowTestServer });
+      const decision = decideNavigation(command.url, "popup", { allowTestServer, context: command });
       if (decision.kind !== "open-console-tab") {
         throw new Error("只允许打开受信任的阿里云控制台链接");
       }

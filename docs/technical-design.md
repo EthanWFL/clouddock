@@ -197,6 +197,7 @@ type NavigationDecision =
 - `dmsnext.console.aliyun.com`
 - `codeup.aliyun.com`
 - `flow.aliyun.com`
+- `devops.aliyun.com`（AppStack 工作流归入 Codeup）
 - `sls.console.aliyun.com`
 - RAM 登录使用的 `account.aliyun.com`、`signin.aliyun.com`、`login.aliyun.com`、`passport.aliyun.com` 和 `account-devops.aliyun.com`
 

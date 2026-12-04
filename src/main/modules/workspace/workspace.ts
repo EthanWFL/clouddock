@@ -75,19 +75,21 @@ export class Workspace {
 
   async restore(): Promise<WorkspaceSnapshot> {
     const restored = await this.dependencies.store.load();
-    const canRestoreUrl = ({ url, product }: WorkspaceTab) => {
+    const restorableTab = (tab: WorkspaceTab): WorkspaceTab[] => {
+      const { url, product } = tab;
       if (product === "aliyun") {
-        return parseExternalTargetUrl(url, this.dependencies.externalOpenHostRules).ok;
+        const parsed = parseExternalTargetUrl(url, this.dependencies.externalOpenHostRules);
+        if (!parsed.ok) return [];
+        return [{ ...tab, product: parsed.target.product, regionId: parsed.target.regionId }];
       }
-      if (normalizeConsoleUrl(url) === CONSOLE_HOME_URL) return true;
+      if (normalizeConsoleUrl(url) === CONSOLE_HOME_URL) return [tab];
       if (
-        parseObservedConsoleTarget(url, this.dependencies.allowTestServer)
+        parseObservedConsoleTarget(url, this.dependencies.allowTestServer, tab)
         || this.isAuthenticationUrl(url)
-      ) return true;
-      return Boolean(
-        this.dependencies.allowTestServer
-        && decideNavigation(url, "current", { allowTestServer: true }).kind === "allow-current",
-      );
+        || (this.dependencies.allowTestServer
+          && decideNavigation(url, "current", { allowTestServer: true }).kind === "allow-current")
+      ) return [tab];
+      return [];
     };
     const restoreTab = (tab: WorkspaceTab): WorkspaceTab => ({
       ...tab,
@@ -99,9 +101,9 @@ export class Workspace {
       externalHostname: undefined,
       errorMessage: undefined,
     });
-    const tabs = restored.tabs.filter(canRestoreUrl).map(restoreTab);
+    const tabs = restored.tabs.flatMap(restorableTab).map(restoreTab);
     const recentlyClosedTabs = restored.recentlyClosedTabs
-      .filter(canRestoreUrl)
+      .flatMap(restorableTab)
       .map((tab) => ({
         ...tab,
         url: this.restoreConsoleUrl(tab),
@@ -109,7 +111,7 @@ export class Workspace {
         externalHostname: undefined,
       }));
     const favorites = restored.favorites.filter((favorite) =>
-      parseObservedConsoleTarget(favorite.url, this.dependencies.allowTestServer),
+      parseObservedConsoleTarget(favorite.url, this.dependencies.allowTestServer, favorite),
     );
     const moduleShortcuts = restored.moduleShortcuts.filter((shortcut) => {
       const target = parseObservedConsoleTarget(shortcut.url, this.dependencies.allowTestServer);
@@ -396,6 +398,7 @@ export class Workspace {
     sourceTabId?: string,
   ): boolean {
     const navigation = decideNavigation(url, "popup", {
+      context: { product, regionId },
       allowTestServer: this.dependencies.allowTestServer,
     });
     if (navigation.kind !== "open-console-tab") {
@@ -679,7 +682,7 @@ export class Workspace {
       throw new Error("已阻止不受信任的页面地址");
     }
     const current = this.snapshot.tabs[index];
-    const target = (command.url ? parseConsoleTarget(command.url) : null) ?? command.target;
+    const target = (command.url ? parseConsoleTarget(command.url, current) : null) ?? command.target;
     if (target) this.ensureProductRegion(target.product, target.regionId);
     const externalHostname = command.url && !target
       ? new URL(command.url).hostname
@@ -734,7 +737,7 @@ export class Workspace {
     const tab = this.snapshot.tabs.find((candidate) => candidate.id === tabId);
     if (!tab) throw new Error("标签页不存在");
     if (tab.isAuthenticating) throw new Error("登录页面不能收藏");
-    const target = parseConsoleTarget(tab.url);
+    const target = parseConsoleTarget(tab.url, tab);
     if (!target) throw new Error("当前页面无法识别控制台产品，不能收藏");
     const normalized = normalizeConsoleUrl(tab.url);
     if (this.snapshot.favorites.some((favorite) => normalizeConsoleUrl(favorite.url) === normalized)) {
@@ -983,7 +986,7 @@ export class Workspace {
   }
 
   private isValidRecentVisit(visit: RecentVisit): boolean {
-    const target = parseObservedConsoleTarget(visit.url, this.dependencies.allowTestServer);
+    const target = parseObservedConsoleTarget(visit.url, this.dependencies.allowTestServer, visit);
     if (
       !target
       || target.product !== visit.product

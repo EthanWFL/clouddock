@@ -216,6 +216,7 @@ describe("ConsoleViews.perform shareable URL actions", () => {
     "login.aliyun.com",
     "passport.aliyun.com",
     "account-devops.aliyun.com",
+    "example.invalid",
   ])("rejects copy-link while the current WebContents is on %s", async (host) => {
     const { consoleViews, dispatch, open } = createHarness(
       `https://${host}/login?redirect=${encodeURIComponent(SAVED_URL)}`,
@@ -237,6 +238,7 @@ describe("ConsoleViews.perform shareable URL actions", () => {
     "login.aliyun.com",
     "passport.aliyun.com",
     "account-devops.aliyun.com",
+    "example.invalid",
   ])("rejects open-system while the current WebContents is on %s", async (host) => {
     const { consoleViews, dispatch, open } = createHarness(
       `https://${host}/login?redirect=${encodeURIComponent(SAVED_URL)}`,
@@ -252,6 +254,15 @@ describe("ConsoleViews.perform shareable URL actions", () => {
     });
   });
 
+  it("shares the current Kafka route while the workspace still has the previous URL", async () => {
+    const url = "https://kafka.console.aliyun.com/#/topics/example-topic?regionId=cn-shanghai";
+    const { consoleViews, open } = createHarness(url);
+    await consoleViews.perform({ type: "copy-link" });
+    await consoleViews.perform({ type: "open-system" });
+    expect(electronMocks.writeText).toHaveBeenCalledWith(url);
+    expect(open).toHaveBeenCalledWith(url);
+  });
+
   it("copies the stable Workspace URL instead of the observed WebContents URL", async () => {
     const { consoleViews } = createHarness(CURRENT_URL);
 
@@ -259,6 +270,13 @@ describe("ConsoleViews.perform shareable URL actions", () => {
 
     expect(electronMocks.writeText).toHaveBeenCalledOnce();
     expect(electronMocks.writeText).toHaveBeenCalledWith(SAVED_URL);
+  });
+
+  it("copies the full AppStack workflow address", async () => {
+    const url = "https://devops.aliyun.com/appstack/app/demo/workflow/sample/stage/test/current";
+    const { consoleViews } = createHarness(url, url);
+    await consoleViews.perform({ type: "copy-link" });
+    expect(electronMocks.writeText).toHaveBeenCalledWith(url);
   });
 
   it("opens the stable Workspace URL instead of the observed WebContents URL", async () => {

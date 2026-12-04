@@ -233,7 +233,7 @@ export function App() {
         const existing = current.favorites.find((favorite) =>
           normalizeConsoleUrl(favorite.url) === normalizeConsoleUrl(currentActive.url));
         if (existing) void removeFavoriteWithUndo(existing);
-        else if (parseConsoleTarget(currentActive.url)) setFavoriteEditor(true);
+        else if (parseConsoleTarget(currentActive.url, currentActive)) setFavoriteEditor(true);
         return;
       }
 

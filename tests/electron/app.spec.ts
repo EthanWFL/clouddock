@@ -1452,6 +1452,71 @@ test("restores views lazily and enforces remote-page boundaries", async () => {
   }
 });
 
+test("copies and reopens the actual Kafka SPA page from the sidebar", async () => {
+  const origin = "https://kafka.console.aliyun.com";
+  const entry = `${origin}/region/cn-beijing/instances`;
+  const list = `${origin}/#/InstanceList?regionId=cn-shanghai`;
+  const detail = `${origin}/#/topics/example-topic?instanceId=example-instance`;
+  const name = "示例 Kafka Topic";
+  const userData = await createUserData(configuredSnapshot());
+  let application: ElectronApplication | null = null;
+  try {
+    application = await launchApp(userData);
+    const page = await application.firstWindow();
+    await application.evaluate(({ session }) => {
+      session.fromPartition("persist:aliyun").protocol.handle("https", () =>
+        new Response("<title>Example console</title>", { headers: { "Content-Type": "text/html" } }));
+    });
+    await page.getByRole("button", { name: "Kafka · 北京" }).click();
+    await waitForView(application, entry);
+    await executeInView(application, entry, `history.pushState(null, "", ${JSON.stringify(list)})`);
+    await expect(page.locator(".toolbar-context")).toHaveText("Kafka · 上海");
+    await executeInView(application, list, `history.pushState(null, "", ${JSON.stringify(detail)})`);
+    await expect.poll(async () => (await getWorkspace(page)).tabs[0].url).toBe(detail);
+
+    const copy = page.getByRole("button", { name: "复制当前链接" });
+    const copyContext = page.getByRole("button", { name: "复制工作区上下文" });
+    const openSystem = page.getByRole("button", { name: "用默认浏览器打开" });
+    const previousClipboard = await application.evaluate(({ clipboard }) => clipboard.readText());
+    try {
+      await copy.click();
+      await expect.poll(() => application!.evaluate(({ clipboard }) => clipboard.readText())).toBe(detail);
+      await copyContext.click();
+      await expect.poll(() => application!.evaluate(({ clipboard }) => clipboard.readText())).toContain(detail);
+    } finally {
+      await application.evaluate(({ clipboard }, value) => clipboard.writeText(value), previousClipboard);
+    }
+    await expect(openSystem).toBeEnabled();
+    const favorite = page.getByRole("button", { name: "收藏当前页面", exact: true });
+    await favorite.click();
+    const editor = page.getByRole("dialog", { name: "收藏当前页面" });
+    await editor.getByRole("textbox").fill(name);
+    await editor.getByRole("button", { name: "保存" }).click();
+    await expect.poll(async () => (await getWorkspace(page)).favorites[0]).toMatchObject({
+      product: "kafka", regionId: "cn-shanghai", url: detail, name,
+    });
+    await page.locator(".tab-close").click();
+    await expect.poll(async () => (await getWorkspace(page)).tabs.length).toBe(0);
+    await page.getByRole("button", { name, exact: true }).click();
+    await waitForView(application, detail);
+    await expect(page.locator(".toolbar-context")).toHaveText("Kafka · 上海");
+    let current = detail;
+    for (const host of ["signin.aliyun.com", "example.invalid"]) {
+      const next = `https://${host}/example`;
+      await executeInView(application, current, `location.assign(${JSON.stringify(next)})`);
+      await expect(page.locator(".toolbar-context")).toHaveText(host);
+      await expect(page.getByRole("button", { name: "取消收藏", exact: true })).toBeDisabled();
+      await expect(copy).toBeDisabled();
+      await expect(copyContext).toBeDisabled();
+      await expect(openSystem).toBeDisabled();
+      current = next;
+    }
+  } finally {
+    await closeApp(application);
+    await fs.rm(userData, { recursive: true, force: true });
+  }
+});
+
 test("restores a regional MSE view and preserves its page when reopening the region", async () => {
   const mseUrl = `${fakeConsole.baseUrl}/mse?region=cn-beijing`;
   const mseDetailsUrl = `${fakeConsole.baseUrl}/mse/details?region=cn-beijing`;

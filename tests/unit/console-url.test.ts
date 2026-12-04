@@ -80,6 +80,8 @@ describe("parseProduct", () => {
     "https://codeup.aliyun.com.evil.example/",
     "https://sub.flow.aliyun.com/",
     "https://flow.aliyun.com.evil.example/",
+    "https://sub.devops.aliyun.com/",
+    "https://devops.aliyun.com.evil.example/",
     "https://sub.sls.console.aliyun.com/",
     "https://sls.console.aliyun.com.evil.example/",
     "https://sub.mse.console.aliyun.com/",
@@ -220,6 +222,28 @@ describe("normalizeConsoleUrl", () => {
 
 describe("parseConsoleTarget", () => {
   it.each([
+    "/?regionId=cn-shanghai",
+    "/#/InstanceList?instanceId=example-instance&regionId=cn-shanghai",
+    "/#/topics?region=cn-shanghai",
+    "/#/region/cn-shanghai/topics/example-topic",
+  ])("reads the explicit Kafka region from %s", (path) => {
+    const url = `https://kafka.console.aliyun.com${path}`;
+    expect(parseConsoleTarget(url, { product: "kafka", regionId: "cn-beijing" })).toEqual({
+      product: "kafka", regionId: "cn-shanghai", url,
+    });
+  });
+
+  it("does not borrow a Kafka region across products or origins", () => {
+    const context = { product: "kafka", regionId: "cn-beijing" } as const;
+    const url = "https://kafka.console.aliyun.com/#/topics/example-topic";
+    expect(parseConsoleTarget(url, { ...context, product: "ack" })).toBeNull();
+    expect(parseConsoleTarget(url, { ...context, regionId: "unknown" })).toBeNull();
+    for (const origin of ["https://signin.aliyun.com", "https://example.invalid", "http://kafka.console.aliyun.com", "https://kafka.console.aliyun.com:8443"]) {
+      expect(parseConsoleTarget(`${origin}/#/topics/example-topic`, context)).toBeNull();
+    }
+  });
+
+  it.each([
     [
       "https://cs.console.aliyun.com/#/k8s/cluster/list?region=cn-beijing",
       { product: "ack", regionId: "cn-beijing" },
@@ -296,10 +320,12 @@ describe("extractConsoleUrls", () => {
       ECS：http://ecs.console.aliyun.com/#/instances?spm=chat，
       重复：https://ecs.console.aliyun.com/#/instances?from=copy。
       RDS (https://rdsnext.console.aliyun.com/workbench).
+      AppStack：https://devops.aliyun.com/appstack/app/demo/workflow/sample/stage/test/current。
       未接入：https://example.com/
     `)).toEqual([
       "https://ecs.console.aliyun.com/#/instances?spm=chat",
       "https://rdsnext.console.aliyun.com/workbench",
+      "https://devops.aliyun.com/appstack/app/demo/workflow/sample/stage/test/current",
     ]);
   });
 

@@ -439,14 +439,16 @@ describe("populated workspace shell", () => {
     expect(dispatch).toHaveBeenCalledWith({ type: "open-console-home" });
   });
 
-  it("opens a pasted console link from the unified toolbar palette", async () => {
+  it.each([
+    "https://flow.aliyun.com/pipelines/123",
+    "https://devops.aliyun.com/appstack/app/demo/workflow/sample/stage/test/current",
+  ])("opens a pasted console link from the unified toolbar palette: %s", async (url) => {
     const user = userEvent.setup();
     const { dispatch } = installApi(populatedSnapshot());
     render(<App />);
 
     await user.click(await screen.findByRole("button", { name: "打开链接" }));
     const dialog = await screen.findByRole("dialog", { name: "快速切换" });
-    const url = "https://flow.aliyun.com/pipelines/123";
     await user.type(within(dialog).getByPlaceholderText("搜索标签或操作，或粘贴控制台链接"), url);
     await user.click(within(dialog).getByText(url));
 

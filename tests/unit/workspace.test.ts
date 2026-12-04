@@ -102,6 +102,21 @@ function createDeferredSave() {
 }
 
 describe("Workspace.restore", () => {
+  it("restores Kafka tabs, favorites and recent visits with their saved regional context", async () => {
+    const page = { product: "kafka", regionId: "cn-shanghai", url: "https://kafka.console.aliyun.com/#/topics/example-topic" } as const;
+    const tab = createTab(page);
+    const favorite = createFavorite(page);
+    const visit = createRecentVisit(page);
+    const { workspace } = createHarness({
+      ...createDefaultSnapshot(), tabs: [tab], activeTabId: tab.id, favorites: [favorite], recentVisits: [visit],
+    });
+    const restored = await workspace.restore();
+    expect(restored.tabs[0]).toMatchObject(page);
+    expect(restored.favorites).toEqual([favorite]);
+    expect(restored.recentVisits).toEqual([visit]);
+    expect((await workspace.dispatch({ type: "open-url", ...page })).ok).toBe(true);
+  });
+
   it("scrubs authentication URLs from protocol persistence, closed tabs and legacy files", async () => {
     const authUrl = "https://signin.aliyun.com/login.htm?code=sensitive-callback&state=private-state";
     const { workspace, save } = createHarness();
@@ -1229,6 +1244,29 @@ describe("Workspace external deep links", () => {
     const restored = await workspace.restore();
     expect(restored.tabs[0].url).toBe(opened.url);
     expect(restored.recentlyClosedTabs[0].url).toBe(opened.url);
+  });
+
+  it("reclassifies legacy AppStack tabs and reopens a workflow from its favorite", async () => {
+    const url = "https://devops.aliyun.com/appstack/app/demo/workflow/sample/stage/test/current";
+    const target = { product: "codeup" as const, regionId: null, url };
+    const legacy = createTab({ product: "aliyun", regionId: null, url, title: "Demo workflow" });
+    const { workspace } = createHarness({
+      ...createDefaultSnapshot(), tabs: [legacy], activeTabId: legacy.id,
+      recentlyClosedTabs: [{ ...legacy, id: "closed" }],
+    });
+
+    const restored = await workspace.restore();
+    expect(restored.tabs[0]).toMatchObject({ ...target, id: legacy.id });
+    expect(restored.recentlyClosedTabs[0]).toMatchObject({ ...target, id: "closed" });
+    const pasted = await workspace.dispatch({ type: "open-pasted-url", url });
+    expect(pasted).toMatchObject({ ok: true, snapshot: { tabs: [{ id: legacy.id }] } });
+
+    const saved = await workspace.dispatch({ type: "add-favorite", tabId: legacy.id, name: "Demo workflow" });
+    expect(saved).toMatchObject({ ok: true, snapshot: { favorites: [target] } });
+    await workspace.dispatch({ type: "close-tab", tabId: legacy.id });
+    const favorite = saved.snapshot.favorites[0];
+    const reopened = await workspace.dispatch({ type: "open-url", ...favorite });
+    expect(reopened).toMatchObject({ ok: true, snapshot: { tabs: [target] } });
   });
 
   function externalUrl(target: string): string {
