@@ -575,6 +575,19 @@ export class ConsoleViews {
       }
     });
     webContents.on("before-input-event", (event, input) => {
+      if (
+        process.platform === "darwin"
+        && input.type === "keyDown"
+        && input.meta && !input.control && !input.alt && !input.shift
+        && input.key.toLowerCase() === "v"
+        && tabId === this.activeTabId && this.contentVisible && webContents.isFocused()
+        && webContents.getURL().startsWith("https://cs.console.aliyun.com/")
+      ) {
+        // ACK's terminal can swallow the normal keyboard shortcut before paste runs.
+        event.preventDefault();
+        if (!input.isAutoRepeat) webContents.paste();
+        return;
+      }
       const shortcut = matchConsoleShortcut(input);
       if (shortcut) {
         event.preventDefault();

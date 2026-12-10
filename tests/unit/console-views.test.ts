@@ -116,6 +116,7 @@ function createNavigationHarness() {
   const webContents = Object.assign(new EventEmitter(), {
     getURL: () => currentUrl,
     isDestroyed: () => false,
+    isFocused: vi.fn(() => true),
     loadURL: vi.fn(async (url: string) => {
       currentUrl = url;
     }),
@@ -138,6 +139,7 @@ function createNavigationHarness() {
   attachEvents.call(consoleViews, "tab-1", { webContents });
 
   return {
+    consoleViews,
     dispatch,
     open,
     webContents,
@@ -374,6 +376,50 @@ describe("retry cancellation and timeout", () => {
     await expect(retry).resolves.toEqual({ attempted: 1, succeeded: 1, failed: 0 });
     expect(second.loadURL).not.toHaveBeenCalled();
     await consoleViews.destroyAll();
+  });
+});
+
+describe.runIf(process.platform === "darwin")("ConsoleViews ACK paste shortcut", () => {
+  const cmdV = { type: "keyDown", key: "v", meta: true, control: false, alt: false, shift: false, isAutoRepeat: false };
+
+  it("pastes once per press into the active, visible and focused ACK view", () => {
+    const { consoleViews, webContents } = createNavigationHarness();
+    Reflect.set(consoleViews, "activeTabId", "tab-1");
+    consoleViews.setBounds({ x: 0, y: 0, width: 600, height: 400 }, true);
+    const event = { preventDefault: vi.fn() };
+
+    webContents.emit("before-input-event", event, cmdV);
+    webContents.emit("before-input-event", event, { ...cmdV, isAutoRepeat: true });
+    webContents.emit("before-input-event", event, { ...cmdV, type: "keyUp" });
+
+    expect(event.preventDefault).toHaveBeenCalledTimes(2);
+    expect(webContents.paste).toHaveBeenCalledOnce();
+  });
+
+  it("leaves other pages, views and key combinations to their existing handlers", () => {
+    const { consoleViews, webContents, setCurrentUrl } = createNavigationHarness();
+    const event = { preventDefault: vi.fn() };
+    const bounds = { x: 0, y: 0, width: 600, height: 400 };
+    consoleViews.setBounds(bounds, true);
+    webContents.emit("before-input-event", event, cmdV);
+    Reflect.set(consoleViews, "activeTabId", "tab-1");
+    consoleViews.setBounds(bounds, false);
+    webContents.emit("before-input-event", event, cmdV);
+    consoleViews.setBounds(bounds, true);
+    webContents.isFocused.mockReturnValueOnce(false);
+    webContents.emit("before-input-event", event, cmdV);
+
+    for (const url of [FLOW_URL, "https://signin.aliyun.com/", "https://cs.console.aliyun.com.example/", "http://cs.console.aliyun.com/"]) {
+      setCurrentUrl(url);
+      webContents.emit("before-input-event", event, cmdV);
+    }
+    setCurrentUrl(SAVED_URL);
+    for (const modifiers of [{ meta: false }, { meta: false, control: true }, { alt: true }, { shift: true }, { control: true }]) {
+      webContents.emit("before-input-event", event, { ...cmdV, ...modifiers });
+    }
+
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(webContents.paste).not.toHaveBeenCalled();
   });
 });
 
