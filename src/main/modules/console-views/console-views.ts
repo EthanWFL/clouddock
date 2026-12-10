@@ -27,6 +27,10 @@ const RECYCLE_INTERVAL_MS = 45_000;
 const MAX_UNRESPONSIVE_RECOVERIES = 2;
 const UNRESPONSIVE_STABLE_RESET_MS = 30_000;
 const RETRY_LOAD_TIMEOUT_MS = 30_000;
+const NATIVE_PASTE_URL_PREFIXES = [
+  "https://cs.console.aliyun.com/",
+  "https://ecs-workbench.aliyun.com/",
+];
 
 export interface ExternalOpener {
   open(url: string): Promise<void>;
@@ -581,9 +585,9 @@ export class ConsoleViews {
         && input.meta && !input.control && !input.alt && !input.shift
         && input.key.toLowerCase() === "v"
         && tabId === this.activeTabId && this.contentVisible && webContents.isFocused()
-        && webContents.getURL().startsWith("https://cs.console.aliyun.com/")
+        && NATIVE_PASTE_URL_PREFIXES.some((prefix) => webContents.getURL().startsWith(prefix))
       ) {
-        // ACK's terminal can swallow the normal keyboard shortcut before paste runs.
+        // Console terminal pages can swallow the shortcut before the native paste runs.
         event.preventDefault();
         if (!input.isAutoRepeat) webContents.paste();
         return;

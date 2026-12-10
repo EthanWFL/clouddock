@@ -39,6 +39,7 @@ const SAVED_URL =
 const CURRENT_URL =
   "https://cs.console.aliyun.com/#/k8s/cluster/detail?clusterId=cluster-current&region=cn-beijing";
 const FLOW_URL = "https://flow.aliyun.com/pipelines/123";
+const WORKBENCH_URL = "https://ecs-workbench.aliyun.com/";
 
 afterEach(() => vi.useRealTimers());
 
@@ -379,11 +380,12 @@ describe("retry cancellation and timeout", () => {
   });
 });
 
-describe.runIf(process.platform === "darwin")("ConsoleViews ACK paste shortcut", () => {
+describe.runIf(process.platform === "darwin")("ConsoleViews native paste shortcut", () => {
   const cmdV = { type: "keyDown", key: "v", meta: true, control: false, alt: false, shift: false, isAutoRepeat: false };
 
-  it("pastes once per press into the active, visible and focused ACK view", () => {
-    const { consoleViews, webContents } = createNavigationHarness();
+  it.each([SAVED_URL, WORKBENCH_URL])("pastes once per press in the focused view at %s", (url) => {
+    const { consoleViews, webContents, setCurrentUrl } = createNavigationHarness();
+    setCurrentUrl(url);
     Reflect.set(consoleViews, "activeTabId", "tab-1");
     consoleViews.setBounds({ x: 0, y: 0, width: 600, height: 400 }, true);
     const event = { preventDefault: vi.fn() };
@@ -398,6 +400,7 @@ describe.runIf(process.platform === "darwin")("ConsoleViews ACK paste shortcut",
 
   it("leaves other pages, views and key combinations to their existing handlers", () => {
     const { consoleViews, webContents, setCurrentUrl } = createNavigationHarness();
+    setCurrentUrl(WORKBENCH_URL);
     const event = { preventDefault: vi.fn() };
     const bounds = { x: 0, y: 0, width: 600, height: 400 };
     consoleViews.setBounds(bounds, true);
@@ -409,11 +412,21 @@ describe.runIf(process.platform === "darwin")("ConsoleViews ACK paste shortcut",
     webContents.isFocused.mockReturnValueOnce(false);
     webContents.emit("before-input-event", event, cmdV);
 
-    for (const url of [FLOW_URL, "https://signin.aliyun.com/", "https://cs.console.aliyun.com.example/", "http://cs.console.aliyun.com/"]) {
+    for (const url of [
+      FLOW_URL,
+      "https://signin.aliyun.com/",
+      "https://cs.console.aliyun.com.example/",
+      "http://cs.console.aliyun.com/",
+      "http://ecs-workbench.aliyun.com/",
+      "https://ecs-workbench.aliyun.com.example/",
+      "https://sub.ecs-workbench.aliyun.com/",
+      "https://ecs-workbench.aliyun.com:8443/",
+      "https://ecs-workbench.aliyun.com@example.com/",
+    ]) {
       setCurrentUrl(url);
       webContents.emit("before-input-event", event, cmdV);
     }
-    setCurrentUrl(SAVED_URL);
+    setCurrentUrl(WORKBENCH_URL);
     for (const modifiers of [{ meta: false }, { meta: false, control: true }, { alt: true }, { shift: true }, { control: true }]) {
       webContents.emit("before-input-event", event, { ...cmdV, ...modifiers });
     }
