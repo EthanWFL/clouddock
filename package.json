@@ -42,7 +42,7 @@
     "@vitejs/plugin-react": "5.1.4",
     "cmdk": "1.1.1",
     "electron": "43.8.4",
-    "electron-builder": "26.15.7",
+    "electron-builder": "27.0.0-alpha.17",
     "electron-vite": "5.0.0",
     "jsdom": "27.4.0",
     "lucide-react": "0.468.0",
@@ -70,11 +70,13 @@
         ]
       }
     ],
-    "files": [
-      "out/**/*",
-      "package.json",
-      "LICENSE"
-    ],
+    "fileOptions": {
+      "files": [
+        "out/**/*",
+        "package.json",
+        "LICENSE"
+      ]
+    },
     "mac": {
       "category": "public.app-category.developer-tools",
       "icon": "build/AppIcon.icns",
@@ -87,9 +89,10 @@
           ]
         }
       ],
-      "identity": "-",
-      "hardenedRuntime": false,
-      "gatekeeperAssess": false
+      "sign": {
+        "identity": "-",
+        "hardenedRuntime": false
+      }
     },
     "dmg": {
       "artifactName": "${productName}-${version}-${arch}.${ext}",
@@ -105,6 +108,11 @@
       "onlyLoadAppFromAsar": true,
       "grantFileProtocolExtraPrivileges": false,
       "resetAdHocDarwinSignature": true
+    }
+  },
+  "overrides": {
+    "node-gyp": {
+      "tar": "^8.0.2"
     }
   }
 }
