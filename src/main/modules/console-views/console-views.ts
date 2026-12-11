@@ -31,6 +31,34 @@ const NATIVE_PASTE_URL_PREFIXES = [
   "https://cs.console.aliyun.com/",
   "https://ecs-workbench.aliyun.com/",
 ];
+const WORKBENCH_HOST = "ecs-workbench.aliyun.com";
+const WORKBENCH_MODE_PARAM = "terminalMode";
+
+function isAckPodWorkbenchUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol !== "https:"
+      || url.hostname !== WORKBENCH_HOST
+      || url.username
+      || url.password
+    ) return false;
+    const from = url.searchParams.get("from")?.toLowerCase();
+    if (from?.includes("ecs") || from?.includes("eci")) return false;
+    const instanceType = url.searchParams.get("instanceType")?.toLowerCase();
+    if (instanceType) return instanceType === "ack";
+    return /^\/view\/instance\/single\/[^/]+/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+function withWorkbenchShellMode(value: string): string {
+  const url = new URL(value);
+  if (url.searchParams.has(WORKBENCH_MODE_PARAM)) return value;
+  url.searchParams.set(WORKBENCH_MODE_PARAM, "shell");
+  return url.toString();
+}
 
 export interface ExternalOpener {
   open(url: string): Promise<void>;
@@ -72,6 +100,7 @@ export interface ConsoleRetryResult {
 
 export class ConsoleViews {
   private readonly views = new Map<string, ManagedView>();
+  private readonly workbenchShellPresetTabs = new Set<string>();
   private readonly popupLoads = new Map<string, LoadURLOptions>();
   private activeTabId: string | null = null;
   private bounds: Rectangle = { x: 0, y: 0, width: 0, height: 0 };
@@ -190,6 +219,7 @@ export class ConsoleViews {
   }
 
   async close(tabId: string, force = false): Promise<boolean> {
+    this.workbenchShellPresetTabs.delete(tabId);
     this.popupLoads.delete(tabId);
     const managed = this.views.get(tabId);
     if (!managed) {
@@ -253,6 +283,7 @@ export class ConsoleViews {
       if (failed.length > 0) throw new Error("部分控制台页面未能关闭");
       this.recycledTabIds.clear();
       this.popupLoads.clear();
+      this.workbenchShellPresetTabs.clear();
     } finally {
       this.destroying = false;
     }
@@ -472,7 +503,10 @@ export class ConsoleViews {
       }
       updateNavigationState();
     });
-    webContents.on("did-finish-load", () => void this.fillLoginCredentials(webContents));
+    webContents.on("did-finish-load", () => {
+      void this.fillLoginCredentials(webContents);
+      this.clearWorkbenchShellPreset(tabId, webContents);
+    });
     webContents.on("did-navigate", updateNavigationState);
     webContents.on("did-navigate-in-page", (_event, _url, isMainFrame) => {
       if (isMainFrame) updateNavigationState();
@@ -602,8 +636,8 @@ export class ConsoleViews {
         event.preventDefault();
       }
     });
-    webContents.on("will-navigate", (event, url) => this.handleCurrentNavigation(webContents, event, url));
-    webContents.on("will-redirect", (event, url) => this.handleCurrentNavigation(webContents, event, url));
+    webContents.on("will-navigate", (event, url) => this.handleCurrentNavigation(tabId, webContents, event, url));
+    webContents.on("will-redirect", (event, url) => this.handleCurrentNavigation(tabId, webContents, event, url));
     webContents.setWindowOpenHandler((details) => {
       this.handlePopupNavigation(webContents, details.url, details, tabId);
       return { action: "deny" };
@@ -666,7 +700,11 @@ export class ConsoleViews {
         void this.options.workspace.dispatch({ type: "open-url", ...decision.target, sourceTabId });
       }
     } else if (decision.kind === "allow-current") {
-      this.loadPopupInCurrentView(webContents, url, details);
+      this.loadPopupInCurrentView(
+        webContents,
+        sourceTabId ? this.withAckPodShellDefault(sourceTabId, webContents, url) : url,
+        details,
+      );
     } else if (decision.kind === "load-secure-url") {
       this.loadPopupInCurrentView(webContents, decision.url, details);
     } else {
@@ -686,6 +724,7 @@ export class ConsoleViews {
   }
 
   private handleCurrentNavigation(
+    tabId: string,
     webContents: Electron.WebContents,
     event: Electron.Event,
     url: string,
@@ -693,7 +732,13 @@ export class ConsoleViews {
     const decision = decideNavigation(url, "current", {
       allowTestServer: this.options.allowTestServer,
     });
-    if (decision.kind === "allow-current") return;
+    if (decision.kind === "allow-current") {
+      const target = this.withAckPodShellDefault(tabId, webContents, url);
+      if (target === url) return;
+      event.preventDefault();
+      this.handleNavigationLoad(webContents.loadURL(target));
+      return;
+    }
     event.preventDefault();
     if (decision.kind === "open-console-tab") {
       void this.options.workspace.dispatch({ type: "open-url", ...decision.target });
@@ -702,6 +747,31 @@ export class ConsoleViews {
     } else {
       void this.options.workspace.dispatch({ type: "set-notice", notice: decision.reason });
     }
+  }
+
+  private withAckPodShellDefault(tabId: string, webContents: Electron.WebContents, url: string): string {
+    if (!isAckPodWorkbenchUrl(url)) return url;
+    const source = parseObservedConsoleTarget(webContents.getURL(), this.options.allowTestServer);
+    if (source?.product !== "ack") return url;
+    // Workbench reads ?terminalMode=shell before choosing its initial Agent/Shell tab.
+    const preset = withWorkbenchShellMode(url);
+    if (preset !== url) this.workbenchShellPresetTabs.add(tabId);
+    return preset;
+  }
+
+  private clearWorkbenchShellPreset(tabId: string, webContents: Electron.WebContents): void {
+    if (!this.workbenchShellPresetTabs.has(tabId) || webContents.isDestroyed()) return;
+    // Keep the preset one-shot so a later refresh respects a manual Agent choice.
+    // shortcut: a refresh before Workbench stores a mode falls back to its Agent default.
+    void webContents.executeJavaScript(`(() => {
+      const url = new URL(location.href);
+      if (url.searchParams.get("terminalMode") !== "shell") return false;
+      url.searchParams.delete("terminalMode");
+      history.replaceState(history.state, "", url);
+      return true;
+    })()`).then((cleared: unknown) => {
+      if (cleared) this.workbenchShellPresetTabs.delete(tabId);
+    }).catch(() => undefined);
   }
 
   private queueRecycle(): void {
@@ -892,6 +962,7 @@ export class ConsoleViews {
   }
 
   private detach(tabId: string, managed: ManagedView): void {
+    this.workbenchShellPresetTabs.delete(tabId);
     if (
       !this.options.window.isDestroyed() &&
       this.options.window.contentView.children.includes(managed.view)

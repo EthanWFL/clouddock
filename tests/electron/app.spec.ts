@@ -2027,6 +2027,68 @@ test("restores the active view after logout fails and permits retrying cleanup",
   }
 });
 
+test("finishes quitting after logout is requested while a quit is already waiting", async () => {
+  const url = `${fakeConsole.baseUrl}/ack/logout-quit?region=cn-beijing`;
+  const active = tab("logout-quit", "ack", "cn-beijing", url, 1);
+  const userData = await createUserData(configuredSnapshot([active], active.id));
+  let application: ElectronApplication | null = null;
+  try {
+    application = await launchApp(userData);
+    const page = await application.firstWindow();
+    await waitForView(application, url);
+    await application.evaluate(({ session }) => {
+      const consoleSession = session.fromPartition("persist:aliyun");
+      const clear = consoleSession.clearData.bind(consoleSession);
+      const gate = {
+        started: false,
+        release: () => undefined as void,
+      };
+      Object.assign(globalThis, { opsdockLogoutGate: gate });
+      consoleSession.clearData = () =>
+        new Promise<void>((resolve) => {
+          gate.started = true;
+          gate.release = () => {
+            consoleSession.clearData = clear;
+            void clear().then(resolve);
+          };
+        });
+    });
+
+    void page.evaluate(() =>
+      (
+        window as typeof window & { opsdock: OpsDockApi }
+      ).opsdock.logout().catch(() => undefined),
+    );
+    await expect
+      .poll(() =>
+        application!.evaluate(() =>
+          Boolean((globalThis as unknown as { opsdockLogoutGate?: { started: boolean } }).opsdockLogoutGate?.started),
+        ),
+      )
+      .toBe(true);
+
+    await application.evaluate(({ app }) => { app.quit(); });
+    await expect
+      .poll(() =>
+        application!
+          .evaluate(() => true)
+          .catch(() => false),
+      )
+      .toBe(true);
+    expect(application.process().exitCode).toBeNull();
+
+    const closed = application.waitForEvent("close", { timeout: 10_000 });
+    await application.evaluate(() => {
+      (globalThis as unknown as { opsdockLogoutGate?: { release: () => void } }).opsdockLogoutGate?.release();
+    });
+    await closed;
+    application = null;
+  } finally {
+    await closeApp(application);
+    await fs.rm(userData, { recursive: true, force: true });
+  }
+});
+
 test("preserves POST bodies and referrers in distinct console popup tabs", async () => {
   const url = `${fakeConsole.baseUrl}/ack/form?region=cn-beijing`;
   const active = tab("form", "ack", "cn-beijing", url, 1);

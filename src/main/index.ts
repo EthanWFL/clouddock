@@ -100,6 +100,7 @@ let boundsSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let quitReady = false;
 let quitCleanup: Promise<void> | null = null;
 let logoutRunning = false;
+let quitRequestedDuringLogout = false;
 let requestedActiveTabId: string | null = null;
 const externalOpenHostRules = parseExternalOpenHostRules(
   process.env[EXTERNAL_OPEN_ALLOWLIST_ENV],
@@ -656,6 +657,10 @@ function registerIpc(): void {
     } finally {
       logoutRunning = false;
       drainExternalOpenUrls();
+      if (quitRequestedDuringLogout) {
+        quitRequestedDuringLogout = false;
+        app.quit();
+      }
     }
   });
   ipcMain.handle(IPC_CHANNELS.credentialsGet, async (event) => {
@@ -723,7 +728,10 @@ app.whenReady().then(async () => {
 app.on("before-quit", (event) => {
   if (quitReady) return;
   event.preventDefault();
-  if (logoutRunning) return;
+  if (logoutRunning) {
+    quitRequestedDuringLogout = true;
+    return;
+  }
   pendingActivation = null;
   quitCleanup ??= prepareToQuit()
     .then(() => {

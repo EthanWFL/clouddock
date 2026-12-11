@@ -40,6 +40,12 @@ const CURRENT_URL =
   "https://cs.console.aliyun.com/#/k8s/cluster/detail?clusterId=cluster-current&region=cn-beijing";
 const FLOW_URL = "https://flow.aliyun.com/pipelines/123";
 const WORKBENCH_URL = "https://ecs-workbench.aliyun.com/";
+const WORKBENCH_POD_URL =
+  "https://ecs-workbench.aliyun.com/?instanceType=ack&clusterId=cluster-demo&namespace=default&podName=pod-demo&containerName=app";
+const WORKBENCH_POD_TOKEN_URL =
+  "https://ecs-workbench.aliyun.com/view/instance/single/pod-login-token";
+const WORKBENCH_ECS_URL =
+  "https://ecs-workbench.aliyun.com/?instanceType=ecs&regionId=cn-beijing&instanceId=i-demo";
 
 afterEach(() => vi.useRealTimers());
 
@@ -128,6 +134,7 @@ function createNavigationHarness() {
     copy: vi.fn(),
     paste: vi.fn(),
     selectAll: vi.fn(),
+    executeJavaScript: vi.fn(async (_script: string) => true),
     reload: vi.fn(),
     setWindowOpenHandler: vi.fn((handler: typeof windowOpenHandler) => {
       windowOpenHandler = handler;
@@ -648,6 +655,110 @@ describe("ConsoleViews Flow navigation", () => {
       url: FLOW_URL,
       sourceTabId: "tab-1",
     });
+  });
+});
+
+describe("ConsoleViews Workbench Pod terminal mode", () => {
+  it.each(["ack", "ACK"])(
+    "adds Workbench's Shell preset to a Pod terminal opened from ACK with instanceType=%s",
+    (instanceType) => {
+      const url = WORKBENCH_POD_URL.replace("instanceType=ack", `instanceType=${instanceType}`);
+      const harness = createNavigationHarness();
+      const event = { preventDefault: vi.fn() };
+
+      harness.webContents.emit("will-navigate", event, url);
+
+      expect(event.preventDefault).toHaveBeenCalledOnce();
+      expect(harness.webContents.loadURL).toHaveBeenCalledOnce();
+      const loaded = harness.webContents.loadURL.mock.calls[0]?.[0] as string;
+      expect(loaded).toContain("instanceType=" + instanceType);
+      expect(loaded).toContain("terminalMode=shell");
+    },
+  );
+
+  it("adds the Shell preset when ACK opens the Pod terminal as a popup", () => {
+    const harness = createNavigationHarness();
+
+    expect(harness.openPopup(WORKBENCH_POD_URL)).toEqual({ action: "deny" });
+
+    const loaded = harness.webContents.loadURL.mock.calls[0]?.[0] as string;
+    expect(loaded).toContain("instanceType=ack");
+    expect(loaded).toContain("terminalMode=shell");
+  });
+
+  it("adds the Shell preset to a token-based Workbench Pod terminal", () => {
+    const harness = createNavigationHarness();
+
+    expect(harness.openPopup(WORKBENCH_POD_TOKEN_URL)).toEqual({ action: "deny" });
+
+    const loaded = harness.webContents.loadURL.mock.calls[0]?.[0] as string;
+    expect(loaded).toContain("/view/instance/single/pod-login-token");
+    expect(loaded).toContain("terminalMode=shell");
+  });
+
+  it.each([
+    ["an ECS Workbench URL", WORKBENCH_ECS_URL],
+    ["an ECS token Workbench URL", `${WORKBENCH_POD_TOKEN_URL}?from=EcsConsole`],
+    ["a Workbench URL without a Pod type", WORKBENCH_URL],
+  ])("leaves %s unchanged", (_label, url) => {
+    const harness = createNavigationHarness();
+
+    expect(harness.openPopup(url)).toEqual({ action: "deny" });
+
+    expect(harness.webContents.loadURL).toHaveBeenCalledWith(url);
+  });
+
+  it("leaves a Pod terminal opened from a non-ACK page unchanged", () => {
+    const harness = createNavigationHarness();
+    harness.setCurrentUrl("https://ecs.console.aliyun.com/ecs/home");
+
+    expect(harness.openPopup(WORKBENCH_POD_TOKEN_URL)).toEqual({ action: "deny" });
+
+    expect(harness.webContents.loadURL).toHaveBeenCalledWith(WORKBENCH_POD_TOKEN_URL);
+  });
+
+  it("does not override an explicit Workbench terminal mode", () => {
+    const url = `${WORKBENCH_POD_URL}&terminalMode=agent`;
+    const harness = createNavigationHarness();
+
+    expect(harness.openPopup(url)).toEqual({ action: "deny" });
+
+    expect(harness.webContents.loadURL).toHaveBeenCalledWith(url);
+  });
+
+  it("does not reapply the preset when the user moves inside an existing Workbench tab", () => {
+    const harness = createNavigationHarness();
+    const nextUrl = `${WORKBENCH_POD_URL}&tab=logs`;
+    harness.setCurrentUrl(WORKBENCH_POD_URL);
+    const event = { preventDefault: vi.fn() };
+
+    harness.webContents.emit("will-navigate", event, nextUrl);
+
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(harness.webContents.loadURL).not.toHaveBeenCalled();
+  });
+
+  it("clears the one-shot URL preset after Workbench loads", async () => {
+    const harness = createNavigationHarness();
+    const event = { preventDefault: vi.fn() };
+
+    harness.webContents.emit("will-navigate", event, WORKBENCH_POD_TOKEN_URL);
+    harness.webContents.emit("did-finish-load");
+
+    await vi.waitFor(() =>
+      expect(harness.webContents.executeJavaScript).toHaveBeenCalledOnce(),
+    );
+    const script = harness.webContents.executeJavaScript.mock.calls[0]?.[0] as string;
+    expect(script).toContain("terminalMode");
+    expect(script).toContain("replaceState");
+  });
+
+  it("does not clear a URL preset it did not add", () => {
+    const harness = createNavigationHarness();
+
+    harness.webContents.emit("did-finish-load");
+
+    expect(harness.webContents.executeJavaScript).not.toHaveBeenCalled();
   });
 });
 
